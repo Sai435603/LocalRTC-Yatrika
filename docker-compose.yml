@@ -1,0 +1,179 @@
+services:
+  postgres:
+    image: postgis/postgis:16-3.4-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-yatrika}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-yatrika_dev_change_me}
+      POSTGRES_DB: ${POSTGRES_DB:-yatrika}
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./db/migrations/000001_initial_schema.up.sql:/docker-entrypoint-initdb.d/001_initial_schema.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-yatrika} -d ${POSTGRES_DB:-yatrika}"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
+  redis:
+    image: redis:7.4-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "no", "--maxmemory", "256mb", "--maxmemory-policy", "allkeys-lru"]
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  kafka:
+    image: apache/kafka:3.9.0
+    restart: unless-stopped
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://:29092,CONTROLLER://:9093,PLAINTEXT_HOST://:9092
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:29092,PLAINTEXT_HOST://localhost:9092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT,PLAINTEXT_HOST:PLAINTEXT
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "true"
+      KAFKA_LOG_RETENTION_HOURS: 24
+    ports:
+      - "9092:9092"
+    volumes:
+      - kafkadata:/var/lib/kafka/data
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --list >/dev/null 2>&1"]
+      interval: 10s
+      timeout: 10s
+      retries: 12
+
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    entrypoint: ["/app/bin/api"]
+    command: ["-config", "/app/configs/config.docker.example.yaml"]
+    environment:
+      DATABASE_URL: postgres://${POSTGRES_USER:-yatrika}:${POSTGRES_PASSWORD:-yatrika_dev_change_me}@postgres:5432/${POSTGRES_DB:-yatrika}?sslmode=disable
+      REDIS_ADDR: redis:6379
+      KAFKA_BROKERS: kafka:29092
+      YATRIKA_ADMIN_API_KEY: ${YATRIKA_ADMIN_API_KEY:-change-me-admin-key-dev-only}
+      YATRIKA_CORS_ALLOWED_ORIGINS: ${YATRIKA_CORS_ALLOWED_ORIGINS:-http://localhost:3000,http://localhost:5173}
+      YATRIKA_LOG_LEVEL: ${YATRIKA_LOG_LEVEL:-info}
+    ports:
+      - "8080:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/healthz >/dev/null || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+
+  worker:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    entrypoint: ["/app/bin/worker"]
+    command: ["-config", "/app/configs/config.docker.example.yaml", "-health-port", "8082"]
+    environment:
+      DATABASE_URL: postgres://${POSTGRES_USER:-yatrika}:${POSTGRES_PASSWORD:-yatrika_dev_change_me}@postgres:5432/${POSTGRES_DB:-yatrika}?sslmode=disable
+      REDIS_ADDR: redis:6379
+      KAFKA_BROKERS: kafka:29092
+      YATRIKA_LOG_LEVEL: ${YATRIKA_LOG_LEVEL:-info}
+    ports:
+      - "8082:8082"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8082/healthz >/dev/null || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+
+  websocket:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    entrypoint: ["/app/bin/websocket"]
+    command: ["-config", "/app/configs/config.docker.example.yaml"]
+    environment:
+      REDIS_ADDR: redis:6379
+      YATRIKA_CORS_ALLOWED_ORIGINS: ${YATRIKA_CORS_ALLOWED_ORIGINS:-http://localhost:3000,http://localhost:5173}
+      YATRIKA_LOG_LEVEL: ${YATRIKA_LOG_LEVEL:-info}
+    ports:
+      - "8081:8081"
+    depends_on:
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8081/healthz >/dev/null || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    ports:
+      - "3000:8080"
+    depends_on:
+      api:
+        condition: service_healthy
+      websocket:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/healthz >/dev/null || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 4
+
+  # Opt-in development-only GPS simulator: docker compose --profile simulator up
+  simulator:
+    profiles: ["simulator"]
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: "no"
+    entrypoint: ["/app/bin/simulator"]
+    command:
+      - "-api-url=http://api:8080"
+      - "-vehicle-id=${SIMULATOR_VEHICLE_ID:-BUS_102}"
+      - "-route-id=${SIMULATOR_ROUTE_ID:-RTC_25}"
+      - "-interval=${SIMULATOR_INTERVAL_SECONDS:-3}"
+    environment:
+      SIMULATOR_DEVICE_KEY: ${SIMULATOR_DEVICE_KEY:-}
+    depends_on:
+      api:
+        condition: service_healthy
+      worker:
+        condition: service_healthy
+
+volumes:
+  pgdata:
+  kafkadata:

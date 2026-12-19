@@ -1,0 +1,1 @@
+{"root":["./src/App.tsx","./src/api.ts","./src/main.tsx","./src/types.ts","./src/useYatrikaWS.ts","./src/vite-env.d.ts","./src/components/AdminPanel.tsx","./src/components/Badges.tsx","./src/components/RouteDetails.tsx","./src/components/StopDetails.tsx"],"version":"5.9.3"}

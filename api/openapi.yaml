@@ -1,0 +1,317 @@
+openapi: 3.1.0
+info:
+  title: LocalRTC Yatrika API
+  version: 1.0.0
+  description: |
+    Real-time RTC bus tracking and passenger information platform.
+    Passenger GET endpoints are public and unauthenticated.
+    GPS telemetry ingestion requires authorized device credentials (X-Device-Key).
+    Administrative endpoints require administrator credentials (X-Admin-Key).
+servers:
+  - url: http://localhost:8080
+    description: Local API server
+paths:
+  /healthz:
+    get:
+      summary: Liveness probe
+      responses:
+        "200":
+          description: Application is alive
+  /readyz:
+    get:
+      summary: Readiness probe (PostgreSQL, Redis, Kafka)
+      responses:
+        "200":
+          description: All critical dependencies are ready
+        "503":
+          description: One or more dependencies are unavailable
+  /metrics:
+    get:
+      summary: Prometheus metrics endpoint
+      responses:
+        "200":
+          description: Prometheus exposition format
+  /api/v1/routes:
+    get:
+      summary: List routes with derived service status
+      parameters:
+        - name: q
+          in: query
+          schema: { type: string }
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [ACTIVE, LIMITED_SERVICE, NO_LIVE_DATA, NO_SCHEDULED_SERVICE]
+        - name: limit
+          in: query
+          schema: { type: integer, default: 50, maximum: 200 }
+        - name: offset
+          in: query
+          schema: { type: integer, default: 0 }
+      responses:
+        "200": { description: Paginated routes }
+  /api/v1/routes/{route_id}:
+    get:
+      summary: Get route summary and availability
+      parameters:
+        - name: route_id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200": { description: Route summary }
+        "404": { description: Route not found }
+  /api/v1/routes/{route_id}/stops:
+    get:
+      summary: Ordered stop sequence for a route
+      parameters:
+        - name: route_id
+          in: path
+          required: true
+          schema: { type: string }
+        - name: direction_id
+          in: query
+          schema: { type: integer, enum: [0, 1], default: 0 }
+      responses:
+        "200": { description: Ordered stops }
+  /api/v1/routes/{route_id}/vehicles:
+    get:
+      summary: Currently tracked vehicles on a route
+      parameters:
+        - name: route_id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200": { description: Route vehicles with staleness flags }
+  /api/v1/routes/{route_id}/arrivals:
+    get:
+      summary: Live ETA predictions (or labeled schedule estimates) along a route
+      parameters:
+        - name: route_id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200": { description: Arrival predictions }
+  /api/v1/stops:
+    get:
+      summary: Search stops or query nearby stops via PostGIS
+      parameters:
+        - name: q
+          in: query
+          schema: { type: string }
+        - name: lat
+          in: query
+          schema: { type: number }
+        - name: lon
+          in: query
+          schema: { type: number }
+        - name: radius_m
+          in: query
+          schema: { type: number, default: 1500 }
+        - name: limit
+          in: query
+          schema: { type: integer, default: 50 }
+        - name: offset
+          in: query
+          schema: { type: integer, default: 0 }
+      responses:
+        "200": { description: Paginated stops }
+  /api/v1/stops/{stop_id}:
+    get:
+      summary: Stop details and serving routes
+      parameters:
+        - name: stop_id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200": { description: Stop details }
+        "404": { description: Stop not found }
+  /api/v1/stops/{stop_id}/arrivals:
+    get:
+      summary: Upcoming arrivals at a stop
+      parameters:
+        - name: stop_id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200": { description: Arrival predictions }
+  /api/v1/stops/{stop_id}/vehicles:
+    get:
+      summary: Nearby tracked vehicles using PostGIS proximity query
+      parameters:
+        - name: stop_id
+          in: path
+          required: true
+          schema: { type: string }
+        - name: radius_m
+          in: query
+          schema: { type: number, default: 2000 }
+      responses:
+        "200": { description: Nearby vehicles }
+  /api/v1/vehicles:
+    get:
+      summary: List recently tracked vehicles
+      parameters:
+        - name: route_id
+          in: query
+          schema: { type: string }
+      responses:
+        "200": { description: Paginated vehicles }
+  /api/v1/vehicles/{vehicle_id}:
+    get:
+      summary: Registered vehicle metadata and latest position
+      parameters:
+        - name: vehicle_id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200": { description: Vehicle detail }
+  /api/v1/vehicles/{vehicle_id}/position:
+    get:
+      summary: Latest vehicle position (Redis hot state with PG fallback)
+      parameters:
+        - name: vehicle_id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200": { description: Latest vehicle position }
+  /api/v1/vehicles/{vehicle_id}/history:
+    get:
+      summary: Historical GPS positions from PostGIS
+      parameters:
+        - name: vehicle_id
+          in: path
+          required: true
+          schema: { type: string }
+        - name: from
+          in: query
+          schema: { type: string, format: date-time }
+        - name: to
+          in: query
+          schema: { type: string, format: date-time }
+        - name: limit
+          in: query
+          schema: { type: integer, default: 100 }
+      responses:
+        "200": { description: Position history }
+  /api/v1/alerts:
+    get:
+      summary: List active public service alerts
+      parameters:
+        - name: route_id
+          in: query
+          schema: { type: string }
+        - name: stop_id
+          in: query
+          schema: { type: string }
+      responses:
+        "200": { description: Active service alerts }
+  /api/v1/telemetry/positions:
+    post:
+      summary: Ingest authorized GPS telemetry event (published to Kafka)
+      security:
+        - DeviceKey: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [vehicle_id, latitude, longitude, recorded_at]
+              properties:
+                event_id: { type: string, example: evt_12345 }
+                vehicle_id: { type: string, example: BUS_102 }
+                route_id: { type: string, example: RTC_25 }
+                trip_id: { type: string }
+                latitude: { type: number, example: 17.385 }
+                longitude: { type: number, example: 78.4867 }
+                speed: { type: number, example: 35.5 }
+                speed_unit: { type: string, enum: [kmh, mps], default: kmh }
+                heading: { type: number, example: 180 }
+                recorded_at: { type: string, format: date-time }
+      responses:
+        "202": { description: Accepted and published to Kafka }
+        "400": { description: Invalid telemetry payload }
+        "401": { description: Missing or revoked device credentials }
+        "403": { description: Device key bound to a different vehicle }
+  /api/v1/admin/gtfs/import:
+    post:
+      summary: Import GTFS static ZIP archive
+      security: [{ AdminKey: [] }]
+      responses:
+        "200": { description: ImportReport summary }
+  /api/v1/admin/csv/import:
+    post:
+      summary: Import standalone CSV (routes, stops, route_stops, schedules)
+      security: [{ AdminKey: [] }]
+      responses:
+        "200": { description: ImportReport summary }
+  /api/v1/admin/vehicles:
+    get:
+      summary: List registered vehicles
+      security: [{ AdminKey: [] }]
+      responses:
+        "200": { description: Vehicle list }
+    post:
+      summary: Register or update a vehicle
+      security: [{ AdminKey: [] }]
+      responses:
+        "201": { description: Vehicle registered }
+  /api/v1/admin/vehicles/{vehicle_id}/assign:
+    post:
+      summary: Assign vehicle to route/trip/direction
+      security: [{ AdminKey: [] }]
+      responses:
+        "200": { description: Vehicle assigned }
+  /api/v1/admin/devices:
+    get:
+      summary: List issued device credentials (hashes omitted)
+      security: [{ AdminKey: [] }]
+      responses:
+        "200": { description: Credentials list }
+    post:
+      summary: Create revocable device credential (returns plaintext once)
+      security: [{ AdminKey: [] }]
+      responses:
+        "201": { description: Created device credential }
+  /api/v1/admin/devices/{credential_id}/revoke:
+    post:
+      summary: Revoke a device credential
+      security: [{ AdminKey: [] }]
+      responses:
+        "200": { description: Credential revoked }
+  /api/v1/admin/service-alerts:
+    post:
+      summary: Create and broadcast a service alert
+      security: [{ AdminKey: [] }]
+      responses:
+        "201": { description: Alert created }
+  /api/v1/admin/service-alerts/{alert_id}:
+    delete:
+      summary: Deactivate a service alert
+      security: [{ AdminKey: [] }]
+      responses:
+        "200": { description: Alert deactivated }
+  /api/v1/admin/status:
+    get:
+      summary: Ingestion and fleet monitoring summary
+      security: [{ AdminKey: [] }]
+      responses:
+        "200": { description: Operational status }
+components:
+  securitySchemes:
+    DeviceKey:
+      type: apiKey
+      in: header
+      name: X-Device-Key
+    AdminKey:
+      type: apiKey
+      in: header
+      name: X-Admin-Key

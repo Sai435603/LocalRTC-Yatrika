@@ -1,0 +1,3 @@
+route_id,agency_id,route_short_name,route_long_name,origin,destination,color
+RTC_25,LOCAL_RTC,25,Koti - Hi-Tech City Express,Koti,Hi-Tech City,1E3A8A
+RTC_10,LOCAL_RTC,10,Secunderabad - Mehdipatnam,Secunderabad,Mehdipatnam,047857

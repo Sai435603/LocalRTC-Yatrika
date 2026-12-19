@@ -1,0 +1,93 @@
+server:
+  api_port: 8080
+  ws_port: 8081
+  read_timeout: 15s
+  write_timeout: 30s
+  idle_timeout: 60s
+  request_timeout: 15s
+  shutdown_timeout: 20s
+  max_telemetry_body_bytes: 65536
+  max_upload_bytes: 52428800
+  cors_allowed_origins:
+    - "http://localhost:5173"
+    - "http://127.0.0.1:5173"
+  rate_limit_rps: 20
+  rate_limit_burst: 40
+  telemetry_rate_limit_rps: 100
+  telemetry_rate_limit_burst: 200
+  pprof_enabled: false
+  pprof_addr: "127.0.0.1:6060"
+
+database:
+  url: "postgres://yatrika:yatrika@localhost:5432/yatrika?sslmode=disable"
+  max_conns: 20
+  min_conns: 2
+  max_conn_lifetime: 30m
+  max_conn_idle_time: 5m
+
+redis:
+  addr: "localhost:6379"
+  password: ""
+  db: 0
+  vehicle_ttl: 15m
+  route_vehicles_ttl: 30m
+  arrivals_ttl: 5m
+
+kafka:
+  brokers:
+    - "localhost:9092"
+  group_id: "yatrika-telemetry-worker-v1"
+  raw_topic: "rtc.vehicle.position.raw.v1"
+  processed_topic: "rtc.vehicle.position.processed.v1"
+  dlq_topic: "rtc.vehicle.position.dlq.v1"
+  arrivals_topic: "rtc.vehicle.arrivals.v1"
+  alerts_topic: "rtc.service.alerts.v1"
+  max_retries: 3
+  retry_backoff: 500ms
+  auto_create_topics: true
+
+telemetry:
+  max_future_skew: 2m
+  max_event_age: 24h
+  stale_threshold: 3m
+  max_speed_mps: 39.0 # ~140 km/h
+  max_jump_meters: 2500.0
+  worker_concurrency: 4
+
+eta:
+  default_speed_mps: 7.5 # ~27 km/h urban RTC average
+  min_moving_speed_mps: 1.5
+  max_speed_mps: 22.2 # ~80 km/h
+  ema_alpha: 0.4
+  dwell_time_seconds: 20
+  max_off_route_meters: 1000.0
+  schedule_window_minutes: 90
+
+websocket:
+  max_connections: 1000
+  max_subscriptions_per_client: 25
+  max_message_bytes: 4096
+  send_buffer_size: 64
+  write_wait: 10s
+  pong_wait: 60s
+  ping_period: 45s
+
+auth:
+  # Bootstrap admin API key; override via YATRIKA_ADMIN_API_KEY env var.
+  # Never commit real credentials.
+  admin_api_key: ""
+
+gtfs_rt:
+  feeds: []
+  # Example (disabled by default — do not fabricate official RTC URLs):
+  # - name: "agency-rt"
+  #   vehicle_positions_url: ""
+  #   trip_updates_url: ""
+  #   service_alerts_url: ""
+  #   headers: {}
+  #   poll_interval: 15s
+  #   timeout: 10s
+
+log:
+  level: "info"
+  format: "json"

@@ -1,0 +1,22 @@
+server:
+  api_port: 8080
+  ws_port: 8081
+  cors_allowed_origins:
+    - "http://localhost:3000"
+    - "http://localhost:5173"
+  pprof_enabled: false
+
+database:
+  url: "postgres://yatrika:yatrika@postgres:5432/yatrika?sslmode=disable"
+
+redis:
+  addr: "redis:6379"
+
+kafka:
+  brokers:
+    - "kafka:29092"
+  auto_create_topics: true
+
+log:
+  level: "info"
+  format: "json"

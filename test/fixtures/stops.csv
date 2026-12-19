@@ -1,0 +1,7 @@
+stop_id,stop_code,stop_name,latitude,longitude,zone_id
+STOP_101,KOTI,Koti Bus Terminal,17.3850,78.4867,Z1
+STOP_102,ABDS,Abids Circle,17.3984,78.4770,Z1
+STOP_103,LKPL,Lakdikapul,17.4126,78.4605,Z1
+STOP_104,PNJG,Panjagutta,17.4260,78.4482,Z2
+STOP_105,AMPT,Ameerpet,17.4375,78.4482,Z2
+STOP_106,HTCT,Hi-Tech City,17.4483,78.3915,Z3
